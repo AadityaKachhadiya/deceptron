@@ -46,7 +46,9 @@ for variant in ["plus", "minus"]:
     )
     model.load_state_dict(
         torch.load(
-            BASE / f"darcy_multisource_model_{variant}_jcp.pt",
+            solver_dir / "model.pt"
+            if variant == "plus"
+            else BASE / "darcy_multisource_model_minus_jcp.pt",
             map_location="cpu",
             weights_only=True,
         ),

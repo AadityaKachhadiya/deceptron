@@ -1,3 +1,0 @@
-method,cases,ever_recovered,final_recovery_successes,final_target_hits,mean_best_rmse,mean_final_rmse,mean_best_step,mean_accepted_steps,mean_rmse_increasing_steps
-D-IPG (+JCP),80,75,75,80,0.09137289458885789,0.09137289458885789,4.9375,4.9375,0.0
-D-IPG (-JCP),80,35,35,80,0.11033865278586745,0.11033865278586745,4.4375,4.4375,0.0
