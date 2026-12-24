@@ -1,0 +1,306 @@
+import math
+import time
+import random
+from dataclasses import dataclass, asdict
+from typing import Dict, Tuple
+import numpy as np
+import pandas as pd
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.utils.data import DataLoader, TensorDataset
+from torch.func import jvp
+
+@dataclass
+class Heat1DExperimentConfig:
+    n_grid: int = 64
+    t_final: float = 0.08
+    diffusivity: float = 0.18
+    obs_nonlinear_cubic: float = 0.18
+    obs_nonlinear_sin: float = 0.08
+    obs_mix_strength: float = 0.1
+    noise_std: float = 0.01
+    n_train: int = 4000
+    n_val: int = 500
+    n_test: int = 300
+    basis_keep: int = 10
+    x_low: float = 0.0
+    x_high: float = 1.0
+    negative_slope: float = 0.1
+    reverse_hidden_multiplier: int = 2
+    batch_size: int = 128
+    forward_epochs: int = 140
+    reverse_epochs: int = 100
+    reverse_jcp_epochs: int = 120
+    forward_lr: float = 0.002
+    reverse_lr: float = 0.002
+    reverse_jcp_lr: float = 0.001
+    forward_weight_decay: float = 1e-06
+    reverse_weight_decay: float = 1e-06
+    reverse_jcp_weight_decay: float = 1e-06
+    reconstruction_weight: float = 1.0
+    cycle_weight: float = 0.25
+    bias_tie_weight: float = 0.0005
+    composition_weight: float = 0.001
+    jcp_num_probes_train: int = 2
+    jcp_num_probes_eval: int = 4
+    y_tilde_noise: float = 0.02
+    gradient_clip: float = 5.0
+    jcp_batch_subsample: int = 16
+    max_iterations: int = 120
+    tolerance_eps: float = 0.3
+    armijo_c: float = 0.0001
+    max_backtracking_steps: int = 8
+    rho: float = 0.4
+    dipg_step_size: float = 1.0
+    gd_step_size: float = 1.0
+    gn_step_size: float = 1.0
+    lm_step_size: float = 1.0
+    lm_damping: float = 0.01
+    eval_subset_rjcp: int = 64
+
+def clamp_box(x: torch.Tensor, low: float, high: float) -> torch.Tensor:
+    return torch.clamp(x, low, high)
+
+def normalized_residual(forward_model: nn.Module, x: torch.Tensor, y_target_norm: torch.Tensor) -> torch.Tensor:
+    residual = forward_model(x) - y_target_norm
+    return torch.sqrt(torch.mean(residual * residual))
+
+class ForwardMap(nn.Module):
+
+    def __init__(self, dim: int, negative_slope: float):
+        super().__init__()
+        self.linear = nn.Linear(dim, dim, bias=True)
+        self.negative_slope = negative_slope
+        self.reset_parameters()
+
+    def reset_parameters(self):
+        nn.init.kaiming_uniform_(self.linear.weight, a=self.negative_slope)
+        nn.init.zeros_(self.linear.bias)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return F.leaky_relu(self.linear(x), negative_slope=self.negative_slope)
+
+class ReverseMap(nn.Module):
+
+    def __init__(self, dim: int, hidden_multiplier: int, negative_slope: float):
+        super().__init__()
+        hidden_dim = hidden_multiplier * dim
+        self.network = nn.Sequential(nn.Linear(dim, hidden_dim), nn.LeakyReLU(negative_slope=negative_slope), nn.Linear(hidden_dim, dim))
+        self.negative_slope = negative_slope
+        self.reset_parameters()
+
+    def reset_parameters(self):
+        for module in self.network:
+            if isinstance(module, nn.Linear):
+                nn.init.kaiming_uniform_(module.weight, a=self.negative_slope)
+                nn.init.zeros_(module.bias)
+
+    def forward(self, y: torch.Tensor) -> torch.Tensor:
+        return self.network(y)
+
+class DeceptronModel(nn.Module):
+
+    def __init__(self, dim: int, negative_slope: float, reverse_hidden_multiplier: int):
+        super().__init__()
+        self.forward_map = ForwardMap(dim, negative_slope)
+        self.reverse_map = ReverseMap(dim, reverse_hidden_multiplier, negative_slope)
+
+    def f(self, x: torch.Tensor) -> torch.Tensor:
+        return self.forward_map(x)
+
+    def g(self, y: torch.Tensor) -> torch.Tensor:
+        return self.reverse_map(y)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.f(x)
+
+def single_sample_probe_jcp(model: DeceptronModel, x: torch.Tensor, num_probes: int=2) -> torch.Tensor:
+    dimension = x.numel()
+    total = x.new_tensor(0.0)
+
+    def f_single(inp: torch.Tensor) -> torch.Tensor:
+        return model.f(inp.unsqueeze(0)).squeeze(0)
+
+    def g_single(inp: torch.Tensor) -> torch.Tensor:
+        return model.g(inp.unsqueeze(0)).squeeze(0)
+    for _ in range(num_probes):
+        xi = torch.empty(dimension, device=x.device).bernoulli_(0.5).mul_(2.0).sub_(1.0)
+        y = f_single(x)
+        _, jf_xi = jvp(f_single, (x,), (xi,))
+        _, jg_jf_xi = jvp(g_single, (y,), (jf_xi,))
+        total = total + torch.mean((jg_jf_xi - xi) ** 2)
+    return total / num_probes
+
+def phi_value(forward_model: nn.Module, x: torch.Tensor, y_target_norm: torch.Tensor) -> torch.Tensor:
+    residual = forward_model(x) - y_target_norm
+    return 0.5 * torch.mean(residual * residual)
+
+def phi_grad(forward_model: nn.Module, x: torch.Tensor, y_target_norm: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    x_req = x.detach().clone().requires_grad_(True)
+    y_pred = forward_model(x_req)
+    residual = y_pred - y_target_norm
+    phi = 0.5 * torch.mean(residual * residual)
+    grad = torch.autograd.grad(phi, x_req)[0]
+    return (phi.detach(), grad.detach(), residual.detach())
+
+def full_jacobian_single_output_model(forward_model: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    x_req = x.detach().clone().requires_grad_(True)
+
+    def f_single(inp: torch.Tensor) -> torch.Tensor:
+        return forward_model(inp.unsqueeze(0)).squeeze(0)
+    J = torch.autograd.functional.jacobian(f_single, x_req, vectorize=True)
+    return J.detach()
+
+def solve_linear_system(A: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    try:
+        return torch.linalg.solve(A, b)
+    except RuntimeError:
+        return torch.linalg.lstsq(A, b).solution
+
+def armijo_accept(forward_model: nn.Module, x_t: torch.Tensor, p: torch.Tensor, y_target_norm: torch.Tensor, rho: float, c: float, x_low: float, x_high: float):
+    phi_t, grad_t, _ = phi_grad(forward_model, x_t, y_target_norm)
+    x_trial = clamp_box((1.0 - rho) * x_t + rho * (x_t + p), x_low, x_high)
+    phi_trial = phi_value(forward_model, x_trial, y_target_norm)
+    rhs = phi_t + c * rho * torch.dot(grad_t.flatten(), p.flatten())
+    return (x_trial, phi_trial, rhs)
+
+def solve_dipg(model: DeceptronModel, y_target_norm: torch.Tensor, x0: torch.Tensor, config: Heat1DExperimentConfig, num_probes_eval: int=2) -> Dict:
+    model.eval()
+    x = x0.clone().to(device)
+    accepted_steps = 0
+    residual_drop_sum = 0.0
+    accepted_alpha_sum = 0.0
+    accepted_step_norm_sum = 0.0
+    accepted_cosine_sum = 0.0
+    accepted_count = 0
+    t0 = time.perf_counter()
+    for iteration in range(config.max_iterations):
+        _, grad_t, residual_t = phi_grad(model.f, x, y_target_norm)
+        normalized_residual_value = torch.sqrt(torch.mean(residual_t * residual_t)).item()
+        if normalized_residual_value <= config.tolerance_eps:
+            break
+        alpha = config.dipg_step_size
+        accepted = False
+        y_t = model.f(x)
+        for _ in range(config.max_backtracking_steps + 1):
+            y_proposed = y_t - alpha * residual_t
+            x_proposed = model.g(y_proposed)
+            p = x_proposed - x
+            x_trial, phi_trial, rhs = armijo_accept(model.f, x, p, y_target_norm, config.rho, config.armijo_c, config.x_low, config.x_high)
+            if phi_trial <= rhs:
+                x_new = x_trial.detach()
+                with torch.no_grad():
+                    new_residual = normalized_residual(model.f, x_new, y_target_norm).item()
+                    old_residual = normalized_residual_value
+                    residual_drop_sum += old_residual - new_residual
+                    step_vector = (x_new - x).flatten()
+                    grad_vector = grad_t.flatten()
+                    step_norm = torch.norm(step_vector).item()
+                    grad_norm = torch.norm(grad_vector).item()
+                    if step_norm > 0.0 and grad_norm > 0.0:
+                        cosine = torch.dot(step_vector, -grad_vector).item() / (step_norm * grad_norm + 1e-12)
+                    else:
+                        cosine = 0.0
+                    accepted_alpha_sum += alpha
+                    accepted_step_norm_sum += step_norm
+                    accepted_cosine_sum += cosine
+                    accepted_count += 1
+                x = x_new
+                accepted = True
+                accepted_steps += 1
+                break
+            alpha *= 0.5
+        if not accepted:
+            break
+    elapsed = time.perf_counter() - t0
+    final_residual = normalized_residual(model.f, x, y_target_norm).item()
+    final_rjcp = float(single_sample_probe_jcp(model, x.detach().clone().requires_grad_(True), num_probes=num_probes_eval).detach().item())
+    return {'x_hat': x.detach().cpu(), 'iters': iteration + 1, 'success': float(final_residual <= config.tolerance_eps), 'final_residual': final_residual, 'accepted_frac': accepted_steps / max(iteration + 1, 1), 'time_sec': elapsed, 'final_rjcp': final_rjcp, 'mean_residual_drop_per_accept': residual_drop_sum / max(accepted_count, 1), 'mean_alpha_accept': accepted_alpha_sum / max(accepted_count, 1), 'mean_step_norm_accept': accepted_step_norm_sum / max(accepted_count, 1), 'mean_cosine_with_neg_grad': accepted_cosine_sum / max(accepted_count, 1)}
+
+def solve_gradient_descent(forward_model: nn.Module, y_target_norm: torch.Tensor, x0: torch.Tensor, config: Heat1DExperimentConfig) -> Dict:
+    x = x0.clone().to(device)
+    accepted_steps = 0
+    t0 = time.perf_counter()
+    for iteration in range(config.max_iterations):
+        _, grad_t, residual_t = phi_grad(forward_model, x, y_target_norm)
+        normalized_residual_value = torch.sqrt(torch.mean(residual_t * residual_t)).item()
+        if normalized_residual_value <= config.tolerance_eps:
+            break
+        eta = config.gd_step_size
+        accepted = False
+        for _ in range(config.max_backtracking_steps + 1):
+            p = -eta * grad_t
+            x_trial, phi_trial, rhs = armijo_accept(forward_model, x, p, y_target_norm, config.rho, config.armijo_c, config.x_low, config.x_high)
+            if phi_trial <= rhs:
+                x = x_trial.detach()
+                accepted = True
+                accepted_steps += 1
+                break
+            eta *= 0.5
+        if not accepted:
+            break
+    elapsed = time.perf_counter() - t0
+    final_residual = normalized_residual(forward_model, x, y_target_norm).item()
+    return {'x_hat': x.detach().cpu(), 'iters': iteration + 1, 'success': float(final_residual <= config.tolerance_eps), 'final_residual': final_residual, 'accepted_frac': accepted_steps / max(iteration + 1, 1), 'time_sec': elapsed}
+
+def solve_gauss_newton(forward_model: nn.Module, y_target_norm: torch.Tensor, x0: torch.Tensor, config: Heat1DExperimentConfig) -> Dict:
+    x = x0.clone().to(device)
+    accepted_steps = 0
+    t0 = time.perf_counter()
+    for iteration in range(config.max_iterations):
+        _, _, residual_t = phi_grad(forward_model, x, y_target_norm)
+        normalized_residual_value = torch.sqrt(torch.mean(residual_t * residual_t)).item()
+        if normalized_residual_value <= config.tolerance_eps:
+            break
+        J = full_jacobian_single_output_model(forward_model, x)
+        JTJ = J.T @ J / J.shape[0]
+        JTr = J.T @ residual_t / J.shape[0]
+        dx = solve_linear_system(JTJ, -JTr)
+        alpha = config.gn_step_size
+        accepted = False
+        for _ in range(config.max_backtracking_steps + 1):
+            p = alpha * dx
+            x_trial, phi_trial, rhs = armijo_accept(forward_model, x, p, y_target_norm, config.rho, config.armijo_c, config.x_low, config.x_high)
+            if phi_trial <= rhs:
+                x = x_trial.detach()
+                accepted = True
+                accepted_steps += 1
+                break
+            alpha *= 0.5
+        if not accepted:
+            break
+    elapsed = time.perf_counter() - t0
+    final_residual = normalized_residual(forward_model, x, y_target_norm).item()
+    return {'x_hat': x.detach().cpu(), 'iters': iteration + 1, 'success': float(final_residual <= config.tolerance_eps), 'final_residual': final_residual, 'accepted_frac': accepted_steps / max(iteration + 1, 1), 'time_sec': elapsed}
+
+def solve_levenberg_marquardt(forward_model: nn.Module, y_target_norm: torch.Tensor, x0: torch.Tensor, config: Heat1DExperimentConfig) -> Dict:
+    x = x0.clone().to(device)
+    accepted_steps = 0
+    t0 = time.perf_counter()
+    for iteration in range(config.max_iterations):
+        _, _, residual_t = phi_grad(forward_model, x, y_target_norm)
+        normalized_residual_value = torch.sqrt(torch.mean(residual_t * residual_t)).item()
+        if normalized_residual_value <= config.tolerance_eps:
+            break
+        J = full_jacobian_single_output_model(forward_model, x)
+        JTJ = J.T @ J / J.shape[0]
+        JTr = J.T @ residual_t / J.shape[0]
+        A = JTJ + config.lm_damping * torch.eye(JTJ.shape[0], device=JTJ.device)
+        dx = solve_linear_system(A, -JTr)
+        alpha = config.lm_step_size
+        accepted = False
+        for _ in range(config.max_backtracking_steps + 1):
+            p = alpha * dx
+            x_trial, phi_trial, rhs = armijo_accept(forward_model, x, p, y_target_norm, config.rho, config.armijo_c, config.x_low, config.x_high)
+            if phi_trial <= rhs:
+                x = x_trial.detach()
+                accepted = True
+                accepted_steps += 1
+                break
+            alpha *= 0.5
+        if not accepted:
+            break
+    elapsed = time.perf_counter() - t0
+    final_residual = normalized_residual(forward_model, x, y_target_norm).item()
+    return {'x_hat': x.detach().cpu(), 'iters': iteration + 1, 'success': float(final_residual <= config.tolerance_eps), 'final_residual': final_residual, 'accepted_frac': accepted_steps / max(iteration + 1, 1), 'time_sec': elapsed}

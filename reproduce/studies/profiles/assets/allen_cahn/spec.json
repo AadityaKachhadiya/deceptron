@@ -1,0 +1,35 @@
+{
+  "label": "Allen-Cahn-2D",
+  "config": "AllenCahn2DConfig",
+  "model": "DeceptronAllenCahnModel",
+  "fields": [
+    "x_channels",
+    "y_channels",
+    "hidden_channels",
+    "num_res_blocks",
+    "negative_slope"
+  ],
+  "lm": "solve_lm",
+  "damping": 0.0001,
+  "flatten": false,
+  "initial": 0.0,
+  "x_test": "x_test",
+  "y_test": "y_noisy_test_norm",
+  "x_val": "x_val",
+  "y_val": "y_noisy_val_norm",
+  "methods": [
+    "D-IPG",
+    "GN",
+    "LM",
+    "L-BFGS",
+    "GD"
+  ],
+  "lbfgs_added_heat": false,
+  "lbfgs_lr": 1.0,
+  "lbfgs_history": 20,
+  "bounds": [
+    -1.0,
+    1.0
+  ],
+  "lbfgs_budget": 80
+}

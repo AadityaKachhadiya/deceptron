@@ -1,0 +1,34 @@
+{
+  "config": "Heat2DCNNConfig",
+  "model": "DeceptronCNNModel",
+  "fields": [
+    "nx",
+    "ny",
+    "hidden_channels",
+    "negative_slope"
+  ],
+  "lm": "solve_levenberg_marquardt",
+  "label": "Heat-2D",
+  "damping": 0.001,
+  "flatten": true,
+  "initial": 0.0,
+  "x_test": "x_test",
+  "x_val": "x_val",
+  "y_test": "y_noisy_test_norm",
+  "y_val": "y_noisy_val_norm",
+  "methods": [
+    "D-IPG",
+    "GN",
+    "LM",
+    "L-BFGS",
+    "GD"
+  ],
+  "lbfgs_added_heat": true,
+  "lbfgs_lr": 0.25,
+  "lbfgs_history": 50,
+  "bounds": [
+    0.0,
+    1.0
+  ],
+  "lbfgs_budget": 100
+}

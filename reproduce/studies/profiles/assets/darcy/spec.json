@@ -1,0 +1,36 @@
+{
+  "config": "DarcyMultiSourceConfig",
+  "model": "DeceptronDarcyModel",
+  "fields": [
+    "x_channels",
+    "y_channels",
+    "hidden_channels",
+    "num_res_blocks",
+    "negative_slope"
+  ],
+  "lm": "solve_lm",
+  "label": "Darcy-2D",
+  "damping": 0.1,
+  "flatten": false,
+  "initial": 1.0,
+  "x_test": "x_test",
+  "x_val": "x_val",
+  "y_test": "y_noisy_test_norm",
+  "y_val": "y_noisy_val_norm",
+  "methods": [
+    "D-IPG",
+    "GN",
+    "LM",
+    "L-BFGS",
+    "GD"
+  ],
+  "lbfgs_added_heat": false,
+  "lbfgs_lr": 1.0,
+  "lbfgs_history": 20,
+  "bounds": [
+    0.3,
+    2.0
+  ],
+  "lbfgs_budget": 80,
+  "gd_locked_step": 10.0
+}

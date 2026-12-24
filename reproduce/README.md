@@ -1,5 +1,11 @@
 # Reproduce the paper
 
+The [extended experiments](studies/README.md) include the validation-selected LM comparisons,
+performance profiles, the Darcy direction bounds, and the Navier-Stokes
+experiments with incomplete observations and three-dimensional flows.
+The original seven benchmark scripts and their result files retain their
+original solver settings.
+
 ## Installation
 
 From the repository root, install the benchmark dependencies.
@@ -11,7 +17,7 @@ python -m pip install -e ".[demo]" pandas scipy
 Use a GPU for full training. The original timings were measured on an
 NVIDIA T4. In Colab, select a GPU runtime, change into the cloned
 repository with `%cd /content/deceptron`, and run the shell commands with
-`!`. Checkpoint replay and figure generation run on CPU.
+`!`. The original checkpoint replays and plotting scripts run on CPU.
 
 ## PDE inverse problems
 

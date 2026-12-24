@@ -1,0 +1,8 @@
+numpy
+pandas
+scipy
+zarr==2.18.7
+fsspec
+requests
+neuraloperator==2.0.0
+deepxde==1.15.1
