@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def read(name):
-    with (ROOT / name).open(newline="", encoding="utf-8-sig") as stream:
+    with (ROOT / "results" / name).open(newline="", encoding="utf-8-sig") as stream:
         return list(csv.DictReader(stream))
 
 
@@ -21,7 +21,7 @@ def check(ok, message):
 
 def verify_files(folder, hashes):
     for name, expected in hashes.items():
-        path = ROOT / folder / name
+        path = ROOT / "data" / folder / name
         check(
             hashlib.sha256(path.read_bytes()).hexdigest() == expected,
             f"Checksum mismatch in {path}",
@@ -31,11 +31,11 @@ def verify_files(folder, hashes):
 
 def main():
     verify_files(
-        "profiles", json.loads((ROOT / "profiles/asset_hashes.json").read_text())
+        "profiles", json.loads((ROOT / "data/profiles/asset_hashes.json").read_text())
     )
-    summary = read("profiles/archive/summary.csv")
+    summary = read("profiles/summary.csv")
     check(len({r["task"] for r in summary}) == 7, "Expected seven profile tasks")
-    rows = read("darcy/archive/per_case_linear_bounds.csv")
+    rows = read("darcy_bounds/per_case_linear_bounds.csv")
     gaps = {}
     for r in rows:
         gap = float(r["linear_parallel_deviation"])
@@ -60,9 +60,40 @@ def main():
     print(
         f"Allen-Cahn 64² — {ratio:.2f}× speedup over LM, {d['recovery_successes']} vs {lm['recovery_successes']} recoveries out of 80"
     )
+    continuation = read("allen_cahn_64/continued.csv")
+    paired = read("allen_cahn_64/test_results.csv")
+    missed = {
+        r["case"]
+        for r in paired
+        if r["method"] == "D-IPG (+JCP)" and r["recovery_success"] == "False"
+    }
+    recovered = {
+        r["case"]
+        for r in continuation
+        if r["method"] == "D-IPG (+JCP)"
+        and r["accepted_step"] == "6"
+        and float(r["state_rmse"]) <= 0.10
+    }
+    check(
+        len(missed) == 5 and missed <= recovered,
+        "Allen-Cahn continuation differs from the reference",
+    )
+    full = read("tuned_lm/navier_stokes/replay_comparison.csv")
+    check(
+        len(full) == len({r["case"] for r in full}) == 80,
+        "Incomplete two-snapshot comparison",
+    )
+    for run, count in (("archived", 18), ("replay", 16)):
+        check(
+            sum(float(r[run + "_rmse"]) <= 0.12 for r in full) == count,
+            "Unexpected LM recovery count",
+        )
+    print(
+        "Two-snapshot Navier-Stokes — LM recovered 18/80 fields in the original run and 16/80 in the instrumented replay"
+    )
     errors = {
         r["method"]: float(r["mean_withheld_t2_rmse"])
-        for r in read("ns2d/all_methods_summary.csv")
+        for r in read("navier_stokes_withheld/all_methods_summary.csv")
     }
     reduction = 1 - errors["D-IPG (+JCP)"] / errors["FNO"]
     print(f"2D Navier-Stokes — {reduction:.2%} lower mean withheld-time RMSE than FNO")
@@ -70,7 +101,7 @@ def main():
         filename = (
             "frozen_test_protocol.json" if n == 64 else "frozen_test_protocol_128.json"
         )
-        protocol = json.loads((ROOT / f"ns3d/{n}" / filename).read_text())
+        protocol = json.loads((ROOT / f"data/ns3d/{n}" / filename).read_text())
         hashes = (
             {v["filename"]: v["sha256"] for v in protocol["checkpoints"].values()}
             if n == 64

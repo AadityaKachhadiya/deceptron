@@ -47,13 +47,12 @@ print(result["x_hat"])  # approximately tensor([0.4000])
 
 ## Reproduce the paper
 
-The [extended experiments](reproduce/studies/README.md) include the validation-selected LM comparisons,
-performance profiles, the Darcy direction bounds, and the Navier-Stokes
-experiments with incomplete observations and three-dimensional flows.
-The original seven benchmark scripts and their result files retain their
-original solver settings.
+Start with `python reproduce/verify.py` to check the archived results on CPU.
+The [experiment guide](reproduce/experiments.md) covers LM validation, performance profiles,
+the Darcy bounds, Allen-Cahn at 64² and single-snapshot reconstruction.
+For three-dimensional flow, see the [training and replay instructions](reproduce/experiments/ns3d/README.md).
 
-The [experiment guide](reproduce/README.md) lists the scripts, data
+The [benchmark guide](reproduce/README.md) lists the scripts, data
 generation, and expected outputs for the seven PDE benchmarks. See
 [Data](reproduce/data/README.md) for the held-out arrays and frozen
 checkpoints. To run the complete Heat-3D benchmark from source:

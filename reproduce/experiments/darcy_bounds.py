@@ -4,17 +4,14 @@ No training or inverse optimization. Uses all 80 archived true test fields.
 """
 
 from pathlib import Path
-from dataclasses import dataclass, asdict
-import contextlib, io, json, hashlib, time
+import json, time
 import numpy as np
 import pandas as pd
 import torch
-from torch import nn
-from torch.nn import functional as F
 import sys
 
 BASE = Path(__file__).resolve().parent
-solver_dir = BASE.parent / "profiles" / "assets" / "darcy"
+solver_dir = BASE.parent / "data" / "profiles" / "assets" / "darcy"
 sys.path.insert(0, str(solver_dir))
 from solver import DarcyMultiSourceConfig, DeceptronDarcyModel
 import solver
@@ -26,7 +23,7 @@ OUT = Path("runs/darcy_bounds")
 OUT.mkdir(parents=True, exist_ok=True)
 torch.set_num_threads(2)
 torch.manual_seed(7)
-source = BASE.parents[1] / "data" / "darcy2d_dataset_seed7_test.npz"
+source = BASE.parent / "data" / "darcy2d_dataset_seed7_test.npz"
 with np.load(source, allow_pickle=False) as fields:
     data = {
         key: torch.from_numpy(fields[key]) for key in ("x_test", "y_noisy_test_norm")
@@ -48,7 +45,7 @@ for variant in ["plus", "minus"]:
         torch.load(
             solver_dir / "model.pt"
             if variant == "plus"
-            else BASE / "darcy_multisource_model_minus_jcp.pt",
+            else BASE.parent / "data/checkpoints/darcy_multisource_model_minus_jcp.pt",
             map_location="cpu",
             weights_only=True,
         ),

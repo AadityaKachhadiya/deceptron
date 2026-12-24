@@ -7,6 +7,4 @@ __pycache__/
 build/
 dist/
 runs/
-reproduce/studies/profiles/results/
-reproduce/studies/profiles/matched_profile_replay_results.zip
 .ruff_cache/

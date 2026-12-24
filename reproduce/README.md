@@ -1,10 +1,9 @@
 # Reproduce the paper
 
-The [extended experiments](studies/README.md) include the validation-selected LM comparisons,
-performance profiles, the Darcy direction bounds, and the Navier-Stokes
-experiments with incomplete observations and three-dimensional flows.
-The original seven benchmark scripts and their result files retain their
-original solver settings.
+Start with `python reproduce/verify.py` to check the archived results on CPU.
+The [experiment guide](experiments.md) covers LM validation, performance profiles,
+the Darcy bounds, Allen-Cahn at 64² and single-snapshot reconstruction.
+For three-dimensional flow, see the [training and replay instructions](experiments/ns3d/README.md).
 
 ## Installation
 

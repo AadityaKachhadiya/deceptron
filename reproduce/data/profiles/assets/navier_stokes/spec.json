@@ -31,5 +31,6 @@
     -1.0,
     1.0
   ],
-  "lbfgs_budget": 80
+  "lbfgs_budget": 80,
+  "checkpoint": "../../../checkpoints/navier_stokes_model_plus_jcp.pt"
 }

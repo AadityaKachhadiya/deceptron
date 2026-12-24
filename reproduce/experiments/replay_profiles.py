@@ -10,9 +10,9 @@ import numpy as np
 import pandas as pd
 import torch
 
-ROOT = Path(__file__).resolve().parent
-OUT = ROOT / "results"
-OUT.mkdir(exist_ok=True)
+ROOT = Path(__file__).resolve().parents[1] / "data/profiles"
+OUT = Path("runs/profiles")
+OUT.mkdir(parents=True, exist_ok=True)
 TASKS = [
     "heat3d",
     "advection_diffusion",
@@ -22,7 +22,7 @@ TASKS = [
     "darcy",
     "navier_stokes",
 ]
-assert torch.cuda.is_available(), "Select a GPU runtime."
+assert torch.cuda.is_available(), "Timing profiles require CUDA."
 DEVICE = torch.device("cuda")
 SESSION = str(uuid.uuid4())
 torch.set_num_threads(2)
@@ -267,7 +267,7 @@ def archive():
             indent=2,
         )
     )
-    target = ROOT / "matched_profile_replay_results.zip"
+    target = OUT.parent / "matched_profile_replay_results.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         for p in OUT.rglob("*"):
             if p.is_file():
@@ -288,7 +288,11 @@ def run_task(task):
     m.cfg = cfg
     model = getattr(m, spec["model"])(*(getattr(cfg, k) for k in spec["fields"]))
     model.load_state_dict(
-        torch.load(folder / "model.pt", map_location="cpu", weights_only=True)
+        torch.load(
+            folder / spec.get("checkpoint", "model.pt"),
+            map_location="cpu",
+            weights_only=True,
+        )
     )
     model = model.cuda().eval().requires_grad_(False)
     before = state_hash(model)
@@ -343,7 +347,7 @@ def run_task(task):
         initial=spec["initial"],
         relative_threshold=0.30,
         lm_locked_damping=spec["damping"],
-        model_sha256=sha(folder / "model.pt"),
+        model_sha256=sha(folder / spec.get("checkpoint", "model.pt")),
         data_sha256=sha(folder / "data.npz"),
         gpu=torch.cuda.get_device_name(0),
         torch=str(torch.__version__),
@@ -351,7 +355,7 @@ def run_task(task):
         configuration=vars(cfg),
         timing="actual synchronized accepted-state timestamps; trace storage included consistently; truth scoring afterward",
         lbfgs="native completed-budget stopping; first accepted threshold crossing credited; original settings, not the new measurement-target implementation",
-        NS_note="saved earlier reverse checkpoint; this is a new internally matched profile evaluation, not a reproduction of the later archived D-IPG checkpoint"
+        NS_note="This timing profile uses the archived 40-epoch reverse checkpoint."
         if task == "navier_stokes"
         else "",
         Darcy_note="matrix-consistent initial1, differs from old zero-initialized appendix export"
@@ -514,4 +518,4 @@ finally:
     path = archive()
     print("Saved", path, flush=True)
 if failures:
-    raise SystemExit("See results/failures.json for incomplete runs.")
+    raise SystemExit("See runs/profiles/failures.json for incomplete runs.")
