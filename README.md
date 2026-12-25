@@ -14,7 +14,7 @@ Deceptron is a PyTorch package for solving repeated nonlinear inverse problems w
 
 - Python 3.9 or later, PyTorch 2.0 or later, and NumPy 1.24 or later.
 - Git for installation from GitHub. The install command resolves the Python dependencies.
-- A CPU is sufficient for the quick start and checkpoint replays. Use a CUDA-enabled PyTorch environment for GPU benchmark training.
+- The quick start runs on CPU. Use CUDA for training, timed profiles and large flow reconstructions.
 
 ## Installation
 
@@ -47,7 +47,12 @@ print(result["x_hat"])  # approximately tensor([0.4000])
 
 ## Reproduce the paper
 
-The [experiment guide](reproduce/README.md) lists the scripts, data
+Start with `python reproduce/verify.py` to check the archived results on CPU.
+The [experiment guide](reproduce/experiments.md) covers LM validation, performance profiles,
+the Darcy bounds, Allen-Cahn at 64² and single-snapshot reconstruction.
+For three-dimensional flow, see the [training and replay instructions](reproduce/experiments/ns3d/README.md).
+
+The [benchmark guide](reproduce/README.md) lists the scripts, data
 generation, and expected outputs for the seven PDE benchmarks. See
 [Data](reproduce/data/README.md) for the held-out arrays and frozen
 checkpoints. To run the complete Heat-3D benchmark from source:

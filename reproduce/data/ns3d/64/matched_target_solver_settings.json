@@ -1,0 +1,25 @@
+{
+  "measurement_rmse_target": 0.04280882328748703,
+  "target_rule": "median validation RMSE at the true initial field",
+  "lm_damping_grid_unnormalized": [
+    0.001,
+    0.01,
+    0.1,
+    1.0,
+    10.0
+  ],
+  "lm_selected_damping_unnormalized": 1.0,
+  "lm_selection_cases": [
+    0,
+    6,
+    12,
+    19,
+    25,
+    32,
+    38,
+    45
+  ],
+  "max_outer_steps": 16,
+  "max_cg_steps": 30,
+  "cg_relative_tolerance": 0.001
+}

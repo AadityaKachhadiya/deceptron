@@ -1,0 +1,32 @@
+{
+  "config": "Heat1DExperimentConfig",
+  "model": "DeceptronModel",
+  "fields": [
+    "n_grid",
+    "negative_slope",
+    "reverse_hidden_multiplier"
+  ],
+  "lm": "solve_levenberg_marquardt",
+  "label": "Heat-1D",
+  "damping": 0.001,
+  "flatten": true,
+  "initial": 0.0,
+  "x_test": "x_test",
+  "x_val": "x_val",
+  "y_test": "y_noisy_test_norm",
+  "y_val": "y_noisy_val_norm",
+  "methods": [
+    "D-IPG",
+    "GN",
+    "LM",
+    "GD"
+  ],
+  "lbfgs_added_heat": false,
+  "lbfgs_lr": 1.0,
+  "lbfgs_history": 20,
+  "bounds": [
+    0.0,
+    1.0
+  ],
+  "lbfgs_budget": 80
+}

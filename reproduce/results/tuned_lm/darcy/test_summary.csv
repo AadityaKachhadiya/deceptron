@@ -1,0 +1,2 @@
+method,mean_time_s,target_hits,mean_state_rmse,reconstruction_successes,mean_iterations_logged
+Tuned LM,0.2900214715000061,79,0.17983168493956328,48,11.3625

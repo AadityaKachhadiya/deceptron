@@ -1,5 +1,10 @@
 # Reproduce the paper
 
+Start with `python reproduce/verify.py` to check the archived results on CPU.
+The [experiment guide](experiments.md) covers LM validation, performance profiles,
+the Darcy bounds, Allen-Cahn at 64² and single-snapshot reconstruction.
+For three-dimensional flow, see the [training and replay instructions](experiments/ns3d/README.md).
+
 ## Installation
 
 From the repository root, install the benchmark dependencies.
@@ -11,7 +16,7 @@ python -m pip install -e ".[demo]" pandas scipy
 Use a GPU for full training. The original timings were measured on an
 NVIDIA T4. In Colab, select a GPU runtime, change into the cloned
 repository with `%cd /content/deceptron`, and run the shell commands with
-`!`. Checkpoint replay and figure generation run on CPU.
+`!`. The original checkpoint replays and plotting scripts run on CPU.
 
 ## PDE inverse problems
 
